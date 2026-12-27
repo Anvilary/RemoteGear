@@ -152,6 +152,13 @@ class GitHubClient:
             vars = json_data.get("variables") or {}
             if not isinstance(query, str) or not isinstance(vars, dict):
                 raise SecurityError("Unrecognized scoped GraphQL request.")
+            from remotegear.discussions import DISCUSSION_GRAPHQL_QUERIES
+
+            if query.strip() in DISCUSSION_GRAPHQL_QUERIES:
+                owner, name = vars.get("owner"), vars.get("repo")
+                if isinstance(owner, str) and isinstance(name, str):
+                    self.require_repository(f"{owner}/{name}")
+                    return
             if query.lstrip().startswith("query(") and ("reviewThreads(" in query or "pullRequests(" in query):
                 owner, name = vars.get("owner"), vars.get("repo")
                 if isinstance(owner, str) and isinstance(name, str):
@@ -529,11 +536,24 @@ class GitHubClient:
             payload["variables"] = variables
         resp = self.request("POST", "graphql", json_data=payload)
         data = resp.json()
+        if not isinstance(data, dict):
+            raise APIError(
+                "Unexpected GraphQL response payload.",
+                diagnostic={"classification": "graphql_error"},
+            )
         if data.get("errors"):
             errors = data.get("errors", [])
             msg = errors[0].get("message", "GraphQL query failed") if errors else "GraphQL error"
+            is_rate_limited = any(
+                isinstance(err, dict) and (
+                    str(err.get("type") or "").upper() == "RATE_LIMITED"
+                    or "rate limit" in str(err.get("message") or "").lower()
+                )
+                for err in errors
+            )
+            classification = "rate_limit_exceeded" if is_rate_limited else "graphql_error"
             raise APIError(
                 f"GraphQL query error: {safe_text(msg, 512)}",
-                diagnostic={"classification": "graphql_error", "errors": safe_payload(errors)},
+                diagnostic={"classification": classification, "errors": safe_payload(errors)},
             )
         return data.get("data", {})

@@ -238,7 +238,7 @@ timeout + 60 s.
 
 * Test feature only: unset `REMOTEGEAR_TEST_RUNNER_COMMAND` and restart. Execution-backed tools then answer that test
   execution is not configured; nothing else changes (OAuth storage, the classic PAT, and the non-runner tools are
-  untouched). All 33 tools remain registered unconditionally, so no separate un-registration is needed.
+  untouched). All 34 tools remain registered unconditionally, so no separate un-registration is needed.
 * Application image: redeploy a previous release image. Persistent OAuth
   storage is a separate volume; never run `docker compose down -v`.
 * Runner configuration: restore the previous `/etc/git-plus-runner/runner.env` and re-run `provision.sh` with the

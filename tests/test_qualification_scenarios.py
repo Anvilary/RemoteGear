@@ -677,8 +677,8 @@ def test_scenario_a_web_agent_streamable_http_end_to_end(tmp_path: Path, monkeyp
             async with Client(transport) as client:
                 tools = await client.list_tools()
                 tool_names = {t.name for t in tools}
-                assert len(tool_names) == 33
-                assert {"test_run_list", "workspace_history", "pr_triage", "workspace_edit"} <= tool_names
+                assert len(tool_names) == 34
+                assert {"test_run_list", "workspace_history", "pr_triage", "discussion_activity", "workspace_edit"} <= tool_names
 
                 async def call(name: str, **kwargs: Any) -> dict[str, Any]:
                     res = await client.call_tool(name, kwargs, raise_on_error=True)
@@ -825,7 +825,7 @@ def test_scenario_b_local_agent_stdio_mcp_subprocess(tmp_path: Path) -> None:
             return len(tools), res.structured_content
 
     count, caps = asyncio.run(asyncio.wait_for(run_stdio(), timeout=20.0))
-    assert count == 33
+    assert count == 34
     assert caps["remotegear"]["product"] == "RemoteGear"
     assert caps["remotegear"]["license"] == "AGPL-3.0-or-later"
     assert set(caps["tool_categories"].keys()) == {
@@ -1423,7 +1423,7 @@ def test_rg504_context_and_workflow_efficiency(tmp_path: Path, monkeypatch: pyte
             }
 
     metrics = asyncio.run(measure())
-    assert metrics["tool_count"] == 33
+    assert metrics["tool_count"] == 34
     assert metrics["compact_bytes"] < metrics["detailed_bytes"]
     assert metrics["compact_bytes"] < 8192
     assert metrics["schema_bytes"] < 120_000

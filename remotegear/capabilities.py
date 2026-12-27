@@ -35,7 +35,7 @@ WORKSPACE_TOOLS = ("workspace_create", "workspace_read", "workspace_search", "wo
                    "publish_plan", "publish_apply", "validation_campaign")
 TOOL_CATEGORIES: dict[str, tuple[str, ...]] = {
     "observation": (
-        "pr_evidence", "pr_triage", "ci_diagnose", "pr_conflicts", "pr_rebase_preview",
+        "pr_evidence", "pr_triage", "discussion_activity", "ci_diagnose", "pr_conflicts", "pr_rebase_preview",
         "test_run_list", "test_result", "workspace_read", "workspace_search", "workspace_diff",
         "workspace_history", "workspace_list", "workspace_status", "campaign_status",
         "artifact_get", "remotegear_capabilities",

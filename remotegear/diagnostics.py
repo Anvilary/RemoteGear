@@ -89,11 +89,12 @@ _PROTOCOL_PRESERVE_KEYS = frozenset({
     "tree", "source_tree", "base_tree", "effective_tree", "pr_tree", "merge_tree", "head_tree",
     "head_sha", "base_sha", "expected_head", "expected_base", "new_sha", "old_sha",
     "current_body_digest", "replacement_body_digest", "sha256", "requirements_sha256",
-    "cache_key", "idempotency_key", "next_cursor", "workspace_id", "run_id", "plan_id",
+    "cache_key", "idempotency_key", "next_cursor", "continuation_token", "workspace_id", "run_id", "plan_id",
     "campaign_id", "artifact_id", "session_id",
 })
 _HEX_RE = re.compile(r"^[0-9a-fA-F]{32,64}$")
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_.:/-]{1,256}$")
+_CONTINUATION_TOKEN_RE = re.compile(r"^rgd1\.[A-Za-z0-9_-]{1,2048}\.[A-Za-z0-9_-]{43,44}$")
 _BASE64_RE = re.compile(r"^[A-Za-z0-9+/=_-]+$")
 _DATA_URI_RE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
 _CONFIRM_PHRASE_RE = re.compile(
@@ -120,6 +121,8 @@ def _is_valid_protocol_scalar(key: str, value: str) -> bool:
         return bool(_HEX_RE.fullmatch(value))
     if key == "approval_token":
         return bool(_HEX_RE.fullmatch(value)) or bool(_SAFE_ID_RE.fullmatch(value))
+    if key == "continuation_token":
+        return bool(_CONTINUATION_TOKEN_RE.fullmatch(value))
     return bool(_SAFE_ID_RE.fullmatch(value))
 
 
@@ -412,6 +415,25 @@ def safe_payload(
                 if isinstance(result.get(count_key), int):
                     result[count_key] = min(result[count_key], len(content.splitlines()))
         if result.get("truncated"):
+            if "records" in result and isinstance(result.get("records"), list):
+                result["records_returned"] = len(result["records"])
+                result["complete"] = False
+                if result.get("status") == "complete":
+                    result["status"] = "partial"
+                if not result.get("partial_reason"):
+                    result["partial_reason"] = "response_budget_truncated"
+                if "records" in result.get("truncated_fields", []):
+                    result["continuation_token"] = None
+                    result["has_more"] = False
+                    gaps = result.get("coverage_gaps")
+                    if not isinstance(gaps, list):
+                        gaps = []
+                        result["coverage_gaps"] = gaps
+                    gaps.append({
+                        "kind": "response_budget_truncated",
+                        "message": "Response records were truncated to fit the response byte budget; retry with a smaller page_size.",
+                        "resumable": False,
+                    })
             if isinstance(result.get("files"), dict) and isinstance(result.get("count"), int):
                 result["count"] = len(result["files"])
             if "representation_sha256" in result:
@@ -434,6 +456,8 @@ def _mark_incomplete(value: Any) -> None:
         for key in value:
             if key in {"complete", "lossless", "all_lossless"} or key.endswith("_complete"):
                 value[key] = False
+            elif key == "status" and value[key] == "complete":
+                value[key] = "partial"
             else:
                 _mark_incomplete(value[key])
     elif isinstance(value, list):

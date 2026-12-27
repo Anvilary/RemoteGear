@@ -4,6 +4,12 @@ All notable changes to RemoteGear (evolved from OdyTor and Git Plus) are recorde
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-27
+
+### Added
+
+- Added read-only `discussion_activity` MCP tool (`34` tools total) for enumerating GitHub Discussion comments and nested replies within an explicit UTC `[start_at, end_at)` `createdAt` window using fixed, parameterized GraphQL queries, resumable signed continuation tokens bound to caller/repository/window context, metadata-only defaults with opt-in bounded untrusted excerpts, and explicit `complete`/`partial`/`error` coverage reporting.
+
 ### Consolidation
 
 - Merged the autonomous full-stack engineering upgrade: server-side workspace clone, transfer and artifact application, incremental branch publication, repository-native `uv.lock` dependency preparation with approved source distributions and pinned build requirements, `ty`/`pyright`/`mypy` typechecking, disposable PostgreSQL and Redis, named browser application profiles and capability evidence provenance.

@@ -25,6 +25,7 @@ from remotegear.workspace import WorkspaceService
 READ_ONLY_ALLOWLIST = frozenset({
     "pr_evidence",
     "pr_triage",
+    "discussion_activity",
     "ci_diagnose",
     "pr_conflicts",
     "pr_rebase_preview",
@@ -62,6 +63,7 @@ IDEMPOTENT_ALLOWLIST = READ_ONLY_ALLOWLIST | frozenset({
 OPEN_WORLD_ALLOWLIST = frozenset({
     "pr_evidence",
     "pr_triage",
+    "discussion_activity",
     "ci_diagnose",
     "quick_fix",
     "pr_conflicts",
@@ -144,9 +146,9 @@ def test_all_tools_have_strict_boolean_annotations_and_titles(tmp_path) -> None:
 
     tools = asyncio.run(inspect())
     try:
-        assert len(tools) == 33
+        assert len(tools) == 34
         by_name = {t.name: t for t in tools}
-        assert len(by_name) == 33
+        assert len(by_name) == 34
 
         titles: set[str] = set()
         read_only_tools: set[str] = set()
@@ -289,6 +291,12 @@ def test_read_only_tools_succeed_when_github_and_storage_fail_on_writes(tmp_path
                                                                    "files": {"totalCount": 1, "nodes": [{"path": "src/foo.py"}]},
                                                                    "reviewThreads": {"totalCount": 0, "nodes": []},
                                                                    "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS", "contexts": {"totalCount": 0, "nodes": []}}}}]}}]}}}
+            if "discussion(" in query:
+                return {"repository": {"discussion": {
+                    "id": "D_1", "number": 1, "title": "Discussion 1", "url": "https://github.com/owner/repo/discussions/1",
+                    "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z",
+                    "comments": {"totalCount": 0, "pageInfo": {"hasNextPage": False, "endCursor": None}, "edges": []},
+                }}}
             return {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": []}}}}
 
         def get_check_runs(self, repo: str, ref: str) -> dict:
@@ -438,6 +446,7 @@ def test_read_only_tools_succeed_when_github_and_storage_fail_on_writes(tmp_path
         calls = [
             ("pr_evidence", {"repo": "owner/repo", "number": 1}),
             ("pr_triage", {"repo": "owner/repo", "limit": 5}),
+            ("discussion_activity", {"owner": "owner", "repo": "repo", "number": 1, "start_at": "2026-12-01T00:00:00Z", "end_at": "2026-12-02T00:00:00Z"}),
             ("ci_diagnose", {"repo": "owner/repo", "number": 1}),
             ("pr_conflicts", {"repo": "owner/repo", "number": 1, "expected_head": head_sha}),
             ("pr_rebase_preview", {"repo": "owner/repo", "number": 1, "expected_head": head_sha, "expected_base": live_base_sha}),
@@ -470,6 +479,7 @@ def test_read_only_tools_succeed_when_github_and_storage_fail_on_writes(tmp_path
         results = asyncio.run(exercise())
         assert results[("pr_evidence", None)]["head_sha"] == head_sha
         assert results[("pr_triage", None)]["count"] == 1 and results[("pr_triage", None)]["live_merge_simulations_performed"] is False
+        assert results[("discussion_activity", None)]["status"] == "complete" and results[("discussion_activity", None)]["complete"] is True
         assert results[("ci_diagnose", None)]["total_failed_jobs"] == 1
         assert results[("pr_conflicts", None)]["conflicting"] is False
         assert results[("pr_rebase_preview", None)]["status"] == "rebased"

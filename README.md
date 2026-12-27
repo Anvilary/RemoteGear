@@ -139,13 +139,13 @@ For web agents or remote workload offloading, deploy the Streamable HTTP control
 
 ---
 
-## Tool Surface (33 MCP Tools)
+## Tool Surface (34 MCP Tools)
 
-RemoteGear organizes its 33 MCP tools into four explicit behavioral categories, reflected in `remotegear_capabilities(detailed=true)` and strict MCP tool annotations:
+RemoteGear organizes its 34 MCP tools into four explicit behavioral categories, reflected in `remotegear_capabilities(detailed=true)` and strict MCP tool annotations:
 
 | Category | Tools | Safety Boundary |
 | --- | --- | --- |
-| **Observation (Read-Only)** | `remotegear_capabilities`, `pr_evidence`, `pr_triage`, `ci_diagnose`, `pr_conflicts`, `pr_rebase_preview`, `test_result`, `test_run_list`, `workspace_read`, `workspace_search`, `workspace_diff`, `workspace_history`, `workspace_list`, `workspace_status`, `campaign_status`, `artifact_get` | No GitHub writes, no container execution, bounded responses |
+| **Observation (Read-Only)** | `remotegear_capabilities`, `pr_evidence`, `pr_triage`, `discussion_activity`, `ci_diagnose`, `pr_conflicts`, `pr_rebase_preview`, `test_result`, `test_run_list`, `workspace_read`, `workspace_search`, `workspace_diff`, `workspace_history`, `workspace_list`, `workspace_status`, `campaign_status`, `artifact_get` | No GitHub writes, no container execution, bounded responses |
 | **Workspace-Local Preparation** | `workspace_create`, `workspace_edit`, `workspace_manage`, `publish_plan`, `pr_body_plan` | Disposable owner-bound Git object store; optimistic `expected_version` locking; zero GitHub writes |
 | **Isolated Execution** | `test_run`, `test_cancel`, `workspace_run`, `browser_run`, `browser_close`, `validation_campaign`, `campaign_cancel` | Rootless network-isolated containers on `remotegear-runner`; policy-gated profiles and resource ceilings |
 | **External Mutation** | `quick_fix`, `pr_rebase`, `ci_control`, `publish_apply`, `pr_body_apply` | Allowlist, exact revision pinning, branch leases, explicit confirmation gates (`publish_apply` and `pr_body_apply` off by default) |
