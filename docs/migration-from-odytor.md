@@ -89,7 +89,7 @@ repository, update that exact entry to the canonical slug.
    - Deploy the updated container / systemd service and run `remotegear --drain resume`.
 4. **Verify**:
    - Call `remotegear_capabilities(detailed=true)` and verify `license: "AGPL-3.0-or-later"`, `operational: true`, and accurate profile tool availability.
-   - Re-register or refresh hosted MCP connectors (such as ChatGPT) so all 33 tools are discovered cleanly.
+   - Re-register or refresh hosted MCP connectors (such as ChatGPT) so all 34 tools are discovered cleanly.
 
 ## 5. Compatibility Alias Retirement Policy
 

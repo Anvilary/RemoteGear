@@ -160,7 +160,7 @@ def test_canonical_commands_and_temporary_aliases_point_at_the_same_functions():
     scripts = {e.name: e.value for e in metadata.entry_points(group="console_scripts") if e.dist and e.dist.name == "remotegear"}
     assert scripts["remotegear"] == scripts["odytor"] == scripts["git-plus"] == "remotegear.cli:main"
     assert scripts["remotegear-runner"] == scripts["odytor-runner"] == scripts["git-plus-runner"] == "remotegear.sandbox:main"
-    assert metadata.version("remotegear") == __version__ == "0.1.0"
+    assert metadata.version("remotegear") == __version__ == "0.1.1"
 
 
 def test_mcp_identity_is_remotegear_and_keeps_the_original_eight_tools():

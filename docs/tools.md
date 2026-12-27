@@ -1,6 +1,6 @@
 # RemoteGear Tool Reference
 
-RemoteGear exposes 33 MCP tools in total: eight original tools whose names form the stable baseline contract, plus 25 additive tools for batch PR triage, rebase preview, run recovery, checkout-free workspaces, repository history, browser runs, campaigns, artifacts, guarded publication, and six-state capability discovery. The additive tools for workspaces, browser runs, artifacts and publication are documented in [workspaces](workspaces.md), [browser](browser.md), [artifacts](artifacts.md) and [publishing](publishing.md); `remotegear_capabilities` reports at runtime which of them this deployment can actually use.
+RemoteGear exposes 34 MCP tools in total: eight original tools whose names form the stable baseline contract, plus 26 additive tools for batch PR triage, GitHub Discussions activity enumeration, rebase preview, run recovery, checkout-free workspaces, repository history, browser runs, campaigns, artifacts, guarded publication, and six-state capability discovery. The additive tools for workspaces, browser runs, artifacts and publication are documented in [workspaces](workspaces.md), [browser](browser.md), [artifacts](artifacts.md) and [publishing](publishing.md); `remotegear_capabilities` reports at runtime which of them this deployment can actually use.
 
 `pr_conflicts` accepts `merge_target="live_tip"` to merge against the live target-branch tip instead of the PR API's possibly stale base snapshot; the result always states the merged base (`merged_base_sha`) and `merge_scope`. `test_run` overlay failures now name their stage and line (`diagnostic.stage`, `diagnostic.line`, declared versus found hunk counts).
 
@@ -12,6 +12,7 @@ Each tool is designed specifically for AI agents, featuring bounded memory usage
 | --- | --- | --- | --- |
 | [`pr_evidence`](#pr_evidence) | Read-only | Comprehensive PR metadata, windowed diffs, checks, and files | Bounded responses (256 KiB default); explicit completeness flags |
 | [`pr_triage`](#pr_triage) | Read-only | Bounded batch inventory of pull requests for maintenance triage | Up to 30 PRs per page; explicit `live_base_verified=false` disclosure |
+| [`discussion_activity`](#discussion_activity) | Read-only | Enumerate GitHub Discussion comments and nested replies in a UTC `createdAt` window | Fixed GraphQL queries; signed resumable cursor; metadata-only default; explicit `complete`/`partial`/`error` |
 | [`ci_diagnose`](#ci_diagnose) | Read-only | Correlate failed CI jobs, log excerpts, annotations, and code scanning | Capped at 20 failed jobs per call; bounded log retrieval |
 | [`pr_conflicts`](#pr_conflicts) | Read-only | Inspect Git merge conflicts via `git merge-tree` | Runs in ephemeral repository; stage and text conflict regions |
 | [`quick_fix`](#quick_fix) | Mutating | Apply an exact patch and append one commit to PR head | Exact revision pinned; push lease on forks; non-executable UTF-8 only |
@@ -245,6 +246,67 @@ Submit with `wait=false` (the default), keep the `campaign_id`, and monitor via 
 
 Bounded, read-only batch inventory of pull requests for high-volume repository maintenance (GraphQL primary path with automatic REST fallback). Returns PR numbers, titles, authors, draft/review state, head/base revisions, CI summary, changed paths, activity timestamps, and GitHub-reported mergeability with explicit uncertainty disclosure (`live_base_verified: false`). Use `pr_conflicts(merge_target="live_tip")` when exact live-base conflict verification is needed.
 
+### `discussion_activity`
+
+Read-only enumeration of GitHub Discussion top-level comments and nested replies whose `createdAt` timestamp falls within an explicit UTC `[start_at, end_at)` window (`start_at` inclusive, `end_at` exclusive). Uses fixed, parameterized GitHub GraphQL queries and paginates both top-level comments and each comment's `replies` connection without skipping older parent comments that may contain recent replies.
+
+#### Parameters
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `owner` | string | *required* | Repository owner or organization login |
+| `repo` | string | *required* | Repository name |
+| `number` | integer | *required* | GitHub Discussion number |
+| `start_at` | string | *required* | Inclusive UTC ISO-8601 timestamp (`Z` or `+00:00`) |
+| `end_at` | string | *required* | Exclusive UTC ISO-8601 timestamp (`Z` or `+00:00`) |
+| `page_size` | integer | `50` | Maximum qualifying records per call (`1` to `100`) |
+| `continuation_token` | string | `null` | Opaque signed token from a prior `partial` response |
+| `include_excerpt` | boolean | `false` | Opt-in sanitized, truncated `bodyText` excerpt (marked untrusted) |
+| `excerpt_max_chars` | integer | `200` | Maximum excerpt length when `include_excerpt=true` (`1` to `500`) |
+
+#### Operational Behavior and Completeness
+
+- **Metadata-only default**: By default, `discussion_activity` does not request or return comment bodies. When `include_excerpt=true` is passed, excerpts are redacted, bounded, flagged with `excerpt_truncated`, and marked `excerpt_untrusted=true`.
+- **Unambiguous status**: Every response returns `status` (`"complete"`, `"partial"`, or `"error"`), `complete` (boolean), `has_more` (boolean), `records_returned`, `records`, and `coverage_gaps`. `status="complete"` is returned only when every relevant top-level comment and reply connection was exhausted without gaps or upstream errors.
+- **Resumable bound state**: Continuation tokens are HMAC-signed and bound to the repository, discussion number, `[start_at, end_at)` window, `include_excerpt`/`excerpt_max_chars` options, and caller authorization context. Reusing a token with altered parameters or under a different caller/credential fails closed.
+- **Unavailable authors**: Deleted or unavailable authors are preserved with `author_login: null` and `author_available: false` rather than inventing a handle.
+- **Scope of completeness**: `complete=true` means all comments and replies readable by the authenticated GitHub credential were traversed; it does not cover deleted or otherwise inaccessible content.
+
+#### Example: Paging to Completion and Deduplicating by Author
+
+```python
+seen_ids = set()
+unique_handles = set()
+unavailable_author_posts = 0
+token = None
+
+while True:
+    page = call_tool(
+        "discussion_activity",
+        owner="odysseus-dev",
+        repo="odysseus",
+        number=551,
+        start_at="2026-10-27T00:00:00Z",
+        end_at="2026-12-28T00:00:00Z",
+        page_size=50,
+        continuation_token=token,
+    )
+    for rec in page["records"]:
+        if rec["id"] in seen_ids:
+            continue
+        seen_ids.add(rec["id"])
+        if rec["author_available"] and rec["author_login"]:
+            unique_handles.add(rec["author_login"].casefold())
+        else:
+            unavailable_author_posts += 1
+
+    if page["status"] == "complete":
+        break
+    if not page["has_more"] or not page["continuation_token"]:
+        raise RuntimeError(f"Partial/error traversal: {page.get('coverage_gaps')}")
+    token = page["continuation_token"]
+```
+
 ### `workspace_history`
 
 Read-only bounded Git history inspection (`mode="log"`, `"commit"`, or `"blame"`) anchored to a workspace's exact revision. Optional `fetch_depth` uses a disposable Git fetch without mutating workspace state and explicitly reports `shallow` and `history_complete`.
@@ -253,9 +315,9 @@ Read-only bounded Git history inspection (`mode="log"`, `"commit"`, or `"blame"`
 
 ## Additive PR Helpers, Workspace, Browser, Publication & Discovery Tools
 
-In addition to the eight original baseline tools (`pr_evidence`, `ci_diagnose`, `pr_conflicts`, `quick_fix`, `pr_rebase`, `ci_control`, `test_run`, `test_result`), RemoteGear registers 25 additive tools (33 tools total):
+In addition to the eight original baseline tools (`pr_evidence`, `ci_diagnose`, `pr_conflicts`, `quick_fix`, `pr_rebase`, `ci_control`, `test_run`, `test_result`), RemoteGear registers 26 additive tools (34 tools total):
 
-- **PR & Run Helpers (documented above)**: `pr_triage`, `pr_rebase_preview`, `test_run_list`.
+- **PR, Discussion & Run Helpers (documented above)**: `pr_triage`, `discussion_activity`, `pr_rebase_preview`, `test_run_list`.
 - **Workspaces ([docs/workspaces.md](workspaces.md))**: `workspace_create`, `workspace_read`, `workspace_search`, `workspace_edit` (including atomic heterogeneous `operation="batch"`), `workspace_diff`, `workspace_history`, `workspace_run` (with `wait_seconds`, `wait_mode`, and `idempotency_key`), `workspace_list`, `workspace_status`, `workspace_manage` (`extend`, `close`, `label`, `export_patch`, `reconcile_preview`, `reconcile`), `test_cancel`.
 - **Browser & Artifacts ([docs/browser.md](browser.md), [docs/artifacts.md](artifacts.md))**: `browser_run`, `browser_close`, `artifact_get`.
 - **Campaigns**: `validation_campaign`, `campaign_status`, `campaign_cancel`.
@@ -264,11 +326,11 @@ In addition to the eight original baseline tools (`pr_evidence`, `ci_diagnose`, 
 
 ### MCP Tool Annotations & Local-Only Exceptions
 
-Every one of the 33 registered tools sets a human-readable `title` and all four boolean MCP hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`):
+Every one of the 34 registered tools sets a human-readable `title` and all four boolean MCP hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`):
 
-- **Read-only (`readOnlyHint=true`)**: 16 tools (`pr_evidence`, `pr_triage`, `ci_diagnose`, `pr_conflicts`, `pr_rebase_preview`, `test_run_list`, `test_result`, `workspace_read`, `workspace_search`, `workspace_diff`, `workspace_history`, `workspace_list`, `workspace_status`, `campaign_status`, `artifact_get`, `remotegear_capabilities`). `publish_plan` and `pr_body_plan` make no GitHub writes, but they persist durable plan records in local `PlanStore` storage and are marked `readOnlyHint=false`. On closed or merged PRs, `test_result` trims `expires_at` on retained direct PR run records as local retention housekeeping.
+- **Read-only (`readOnlyHint=true`)**: 17 tools (`pr_evidence`, `pr_triage`, `discussion_activity`, `ci_diagnose`, `pr_conflicts`, `pr_rebase_preview`, `test_run_list`, `test_result`, `workspace_read`, `workspace_search`, `workspace_diff`, `workspace_history`, `workspace_list`, `workspace_status`, `campaign_status`, `artifact_get`, `remotegear_capabilities`). `publish_plan` and `pr_body_plan` make no GitHub writes, but they persist durable plan records in local `PlanStore` storage and are marked `readOnlyHint=false`. On closed or merged PRs, `test_result` trims `expires_at` on retained direct PR run records as local retention housekeeping.
 - **Destructive (`destructiveHint=true`)**: 7 tools (`pr_rebase` for history rewrites, `pr_body_apply` for PR body replacement, `ci_control` for CI dispatch/rerun/fork approval, `workspace_manage` for workspace deletion, `test_cancel`, `campaign_cancel`, and `browser_close`).
-- **Idempotent (`idempotentHint=true`)**: 21 tools: the 16 read-only tools plus 5 mutating tools whose repeated identical calls have no additional effect (`test_cancel` and `campaign_cancel` for run or campaign cancellation, `browser_close` for session disposal, and `publish_apply` and `pr_body_apply` for one-shot plan application).
+- **Idempotent (`idempotentHint=true`)**: 22 tools: the 17 read-only tools plus 5 mutating tools whose repeated identical calls have no additional effect (`test_cancel` and `campaign_cancel` for run or campaign cancellation, `browser_close` for session disposal, and `publish_apply` and `pr_body_apply` for one-shot plan application).
 - **External vs. local-only (`openWorldHint`)**:
   - `openWorldHint=false` (9 strictly local tools): `workspace_read`, `workspace_search`, `workspace_edit`, `workspace_diff`, `workspace_list`, `workspace_status`, `campaign_status`, `browser_close`, `artifact_get`.
-  - `openWorldHint=true` (24 tools contacting GitHub or the external runner host `REMOTEGEAR_TEST_RUNNER_COMMAND`), including `pr_triage`, `workspace_history` (when `fetch_depth` fetches deeper history), and `workspace_manage` (for `reconcile_preview` and `reconcile`). Local-only exceptions include `test_result` on `workspace`/`browser` runs, `remotegear_capabilities` when `probe_runner=false`, and `test_cancel`/`campaign_cancel` for queued or finished runs.
+  - `openWorldHint=true` (25 tools contacting GitHub or the external runner host `REMOTEGEAR_TEST_RUNNER_COMMAND`), including `pr_triage`, `discussion_activity`, `workspace_history` (when `fetch_depth` fetches deeper history), and `workspace_manage` (for `reconcile_preview` and `reconcile`). Local-only exceptions include `test_result` on `workspace`/`browser` runs, `remotegear_capabilities` when `probe_runner=false`, and `test_cancel`/`campaign_cancel` for queued or finished runs.
